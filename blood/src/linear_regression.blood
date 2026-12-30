@@ -1,0 +1,62 @@
+/// Ordinary least squares fitted by full-batch gradient descent.
+namespace mlbench.linear_regression
+
+/// Settings for full-batch gradient descent.
+@derive(Copy)
+pub struct Descent {
+    pub learning_rate: f64
+    pub iterations: u64
+}
+
+/// A fitted linear model. `losses[i]` is the loss before update `i`.
+pub struct Model {
+    pub weights: Vec<f64>
+    pub bias: f64
+    pub losses: Vec<f64>
+}
+
+/// Minimise the mean squared error, starting from zero weights.
+/// `x` is row-major with `cols` columns and one row per target.
+@inline(never)
+pub fn train(x: [f64], cols: u64, y: [f64], settings: Descent) -> Model
+    requires cols > 0 && y.len() > 0 && x.len() == y.len() * cols
+{
+    let n = y.len().to_f64()
+    let step = settings.learning_rate * 2.0 / n
+    let weights = Vec.filled<f64>(cols, 0.0)
+    let bias = 0.0
+    let losses = Vec.with_capacity<f64>(settings.iterations)
+    for _ in 0..settings.iterations {
+        let gradient = Vec.filled<f64>(cols, 0.0)
+        let bias_gradient = 0.0
+        let loss = 0.0
+        for i in 0..y.len() {
+            let row = x[i * cols..(i + 1) * cols]
+            let error = dot(row, weights) + bias - y[i]
+            loss += error * error
+            bias_gradient += error
+            add_scaled(error, row, mut gradient)
+        }
+        add_scaled(-step, gradient, mut weights)
+        bias -= step * bias_gradient
+        losses.push(loss / n)
+    }
+    Model { weights, bias, losses }
+}
+
+@inline
+pub fn dot(a: [f64], b: [f64]) -> f64 {
+    let total = 0.0
+    for j in 0..a.len() {
+        total += a[j] * b[j]
+    }
+    total
+}
+
+/// `out += factor * row`
+@inline
+pub fn add_scaled(factor: f64, row: [f64], mut out: [f64]) {
+    for j in 0..out.len() {
+        out[j] += factor * row[j]
+    }
+}

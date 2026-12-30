@@ -1,0 +1,45 @@
+/// Known-answer tests, matching the Rust and Python unit tests.
+namespace mlbench.model_tests
+
+test "shared exp and ln are close to the standard library" {
+    for i in 0..4001u64 {
+        let x = (i.to_f64() - 2000.0) * 0.017
+        assert std.f64.abs(mlbench.shared_math.exp(x) / std.f64.exp(x) - 1.0) < 1e-14
+        let y = std.f64.exp(x)
+        let bound = 1e-15 * std.f64.max(std.f64.abs(std.f64.ln(y)), 1.0)
+        assert std.f64.abs(mlbench.shared_math.ln(y) - std.f64.ln(y)) <= bound
+    }
+    assert mlbench.shared_math.exp(0.0) == 1.0 && mlbench.shared_math.ln(1.0) == 0.0
+}
+
+test "linear regression recovers an exact line" {
+    let settings = mlbench.linear_regression.Descent { learning_rate: 0.1, iterations: 500 }
+    let model = mlbench.linear_regression.train([-1.0, 0.0, 1.0, 2.0], 1, [-1.0, 1.0, 3.0, 5.0], settings)
+    assert std.f64.abs(model.weights[0] - 2.0) < 1e-9 && std.f64.abs(model.bias - 1.0) < 1e-9
+    assert model.losses[0] == 9.0
+    for i in 1..model.losses.len() { assert model.losses[i] <= model.losses[i - 1] }
+}
+
+test "logistic regression separates two groups" {
+    let settings = mlbench.linear_regression.Descent { learning_rate: 0.5, iterations: 200 }
+    let x: Vec<f64> = [-2.0, -1.0, 1.0, 2.0]
+    let y: Vec<f64> = [0.0, 0.0, 1.0, 1.0]
+    for shared in [false, true] {
+        let model = if shared {
+            mlbench.logistic_regression.train_shared(x, 1, y, settings)
+        } else {
+            mlbench.logistic_regression.train(x, 1, y, settings)
+        }
+        assert std.f64.abs(model.losses[0] - std.f64.ln(2.0)) < 1e-15
+        for i in 1..model.losses.len() { assert model.losses[i] < model.losses[i - 1] }
+        assert model.weights[0] > 1.0 && std.f64.abs(model.bias) < 1e-12
+    }
+}
+
+test "knn majority and tie rules" {
+    let far = mlbench.knn.classify([0.0, 1.0, 2.0, 10.0, 11.0], 1, [0, 0, 1, 1, 1], [0.4, 10.6], 3)
+    assert far.len() == 2 && far[0] == 0 && far[1] == 1
+    // Both rows are equally far from 1.0; the vote is a tie at k = 2.
+    assert mlbench.knn.classify([0.0, 2.0], 1, [1, 0], [1.0], 1)[0] == 1
+    assert mlbench.knn.classify([0.0, 2.0], 1, [1, 0], [1.0], 2)[0] == 0
+}

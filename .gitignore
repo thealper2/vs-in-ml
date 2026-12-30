@@ -1,0 +1,6 @@
+datasets/generated/
+build/
+results/verify/
+__pycache__/
+*.pyc
+rust/target/

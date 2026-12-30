@@ -1,0 +1,47 @@
+/// Reader and writer for the BMLD binary format (see datasets/generate.py).
+namespace mlbench.data
+
+const HEADER_LEN: u64 = 32
+
+/// Dense row-major matrix. A vector is a matrix with one row.
+pub struct Matrix {
+    pub rows: u64
+    pub cols: u64
+    pub values: Vec<f64>
+}
+
+/// Fails `Malformed` if the header, version, dtype or payload size is wrong.
+pub fn read_matrix(path: str) -> Matrix needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let raw = std.sys.Fs.read(path)?
+    if raw.len() < HEADER_LEN || raw[0] != 'B' || raw[1] != 'M' || raw[2] != 'L' || raw[3] != 'D' {
+        fail std.Malformed { at: 0 }
+    }
+    if std.bytes.load_u32_le(raw, 4) != 1 || std.bytes.load_u32_le(raw, 8) != 0 {
+        fail std.Malformed { at: 4 }
+    }
+    let rows = std.bytes.load_u64_le(raw, 16)
+    let cols = std.bytes.load_u64_le(raw, 24)
+    let count = rows * cols
+    if raw.len() != HEADER_LEN + count * 8 {
+        fail std.Malformed { at: 16 }
+    }
+    let values = Vec.with_capacity<f64>(count)
+    for i in 0..count {
+        values.push(std.f64.from_bits(std.bytes.load_u64_le(raw, HEADER_LEN + i * 8)))
+    }
+    Matrix { rows, cols, values }
+}
+
+pub fn write_vector(path: str, values: [f64]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.bytes.Bytes.with_capacity(HEADER_LEN + values.len() * 8)
+    raw.push_str("BMLD")
+    raw.push_u32_le(1)
+    raw.push_u32_le(0)
+    raw.push_u32_le(0)
+    raw.push_u64_le(1)
+    raw.push_u64_le(values.len())
+    for v in values {
+        raw.push_u64_le(v.to_bits())
+    }
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move raw))?
+}

@@ -1,0 +1,71 @@
+/// Known-answer tests, matching the Rust and Python unit tests.
+namespace mlbench.advanced_tests
+
+fn close(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 1e-14 }
+
+test "jacobi diagonalises a known matrix" {
+    let a: Vec<f64> = [2.0, 1.0, 1.0, 2.0]
+    let vectors = mlbench.pca.diagonalise(mut a, 2)
+    assert close(a[0], 1.0) && close(a[3], 3.0) && close(a[1], 0.0)
+    let half = std.f64.sqrt(0.5)
+    assert close(vectors[0], half) && close(vectors[1], -half)
+    assert close(vectors[2], half) && close(vectors[3], half)
+}
+
+test "pca finds the main direction" {
+    let found = mlbench.pca.fit_transform([1.0, 8.0, 2.0, 6.0, 3.0, 4.0, 4.0, 2.0], 2, 2)
+    assert close(found.variances[0], 6.25) && close(found.variances[1], 0.0)
+    let unit = 1.0 / std.f64.sqrt(5.0)
+    assert close(found.components[0], -unit) && close(found.components[1], 2.0 * unit)
+    assert close(found.projected[0], 1.5 * std.f64.sqrt(5.0)) && close(found.projected[1], 0.0)
+}
+
+fn labels_match(x: [f64], min_rows: u64, want: [i64]) -> bool {
+    let got = mlbench.dbscan.cluster(x, 1, 1.0, min_rows)
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if got[i] != want[i] { return false }
+    }
+    true
+}
+
+test "dbscan separates clusters border and noise" {
+    assert labels_match([0.0, 1.0, 1.5, 2.0, 50.0, 10.0, 10.5, 11.0], 3, [0, 0, 0, 0, -1, 1, 1, 1])
+}
+
+test "dbscan border row joins the first cluster" {
+    assert labels_match([0.0, 0.5, 1.0, 2.0, 3.0, 3.5, 4.0], 4, [0, 0, 0, 0, 1, 1, 1])
+}
+
+/// Small, varied and reproducible parameters.
+fn start_parameters(cols: u64) -> Vec<f64> {
+    [((i * 37 % 101).to_f64() - 50.0) / 100.0 for i in 0..mlbench.mlp.parameter_count(cols)]
+}
+
+fn shifted_loss(from: [f64], at: u64, by: f64) -> f64 {
+    let moved = from.to_vec()
+    moved[at] += by
+    let settings = mlbench.mlp.Settings { learning_rate: 0.0, batch: 2, epochs: 1 }
+    mlbench.mlp.train([0.5, -1.0, 2.0, 0.3], 2, [1.0, 0.0], moved, settings).losses[0]
+}
+
+test "mlp gradient matches finite differences" {
+    let from = start_parameters(2)
+    let settings = mlbench.mlp.Settings { learning_rate: 1.0, batch: 2, epochs: 1 }
+    let after = mlbench.mlp.train([0.5, -1.0, 2.0, 0.3], 2, [1.0, 0.0], from, settings).parameters
+    assert after.len() == mlbench.mlp.parameter_count(2)
+    let at = 0u64
+    while at < from.len() {
+        let slope = (shifted_loss(from, at, 1e-6) - shifted_loss(from, at, -1e-6)) / 2e-6
+        assert std.f64.abs(from[at] - after[at] - slope) < 1e-7
+        at += 7
+    }
+}
+
+test "mlp learns exclusive or" {
+    let settings = mlbench.mlp.Settings { learning_rate: 0.1, batch: 3, epochs: 2000 }
+    let x: Vec<f64> = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]
+    let y: Vec<f64> = [0.0, 1.0, 1.0, 0.0]
+    assert mlbench.mlp.train(x, 2, y, start_parameters(2), settings).losses[1999] < 0.05
+    assert mlbench.mlp.train_shared(x, 2, y, start_parameters(2), settings).losses[1999] < 0.05
+}

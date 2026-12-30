@@ -1,0 +1,59 @@
+/// Brute-force k-nearest-neighbour classification.
+namespace mlbench.knn
+
+@derive(Copy)
+struct Neighbour {
+    distance: f64
+    label: u64
+}
+
+/// Predict a class for every query row.
+///
+/// Rows are ranked by squared Euclidean distance, which gives the same order
+/// as the distance itself. Equal distances prefer the earlier training row;
+/// equal votes prefer the smaller class.
+@inline(never)
+pub fn classify(x: [f64], cols: u64, labels: [u64], queries: [f64], k: u64) -> Vec<u64>
+    requires cols > 0 && x.len() == labels.len() * cols && queries.len() % cols == 0 && k > 0 && k <= labels.len()
+{
+    let classes = 0u64
+    for label in labels {
+        if label >= classes { classes = label + 1 }
+    }
+    let out = Vec.with_capacity<u64>(queries.len() / cols)
+    for q in 0..queries.len() / cols {
+        let query = queries[q * cols..(q + 1) * cols]
+        // The k best rows so far, nearest first.
+        let nearest = Vec.filled<Neighbour>(k, Neighbour { distance: std.f64.INFINITY, label: 0 })
+        for i in 0..labels.len() {
+            let distance = squared_distance(x[i * cols..(i + 1) * cols], query)
+            if distance < nearest[k - 1].distance {
+                let at = k - 1
+                while at > 0 && distance < nearest[at - 1].distance {
+                    nearest[at] = nearest[at - 1]
+                    at -= 1
+                }
+                nearest[at] = Neighbour { distance, label: labels[i] }
+            }
+        }
+        let votes = Vec.filled<u64>(classes, 0)
+        for one in nearest {
+            votes[one.label] += 1
+        }
+        let best = 0u64
+        for class in 1..classes {
+            if votes[class] > votes[best] { best = class }
+        }
+        out.push(best)
+    }
+    out
+}
+
+@inline
+pub fn squared_distance(a: [f64], b: [f64]) -> f64 {
+    let total = 0.0
+    for j in 0..a.len() {
+        total += (a[j] - b[j]) * (a[j] - b[j])
+    }
+    total
+}

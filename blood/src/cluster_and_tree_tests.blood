@@ -1,0 +1,64 @@
+/// Known-answer tests, matching the Rust and Python unit tests.
+namespace mlbench.cluster_and_tree_tests
+
+test "generator matches the published sequence" {
+    let state = 1234567u64
+    assert mlbench.kmeans.split_mix_64(mut state) == 6457827717110365317
+    assert mlbench.kmeans.split_mix_64(mut state) == 3203168211198807973
+}
+
+test "kmeans finds two separate groups and stops" {
+    let settings = mlbench.kmeans.Settings { clusters: 2, iterations: 50, tolerance: 0.0, seed: 42 }
+    let found = mlbench.kmeans.cluster([0.0, 1.0, 2.0, 100.0, 101.0, 102.0], 1, settings)
+    found.centroids.sort()
+    assert found.centroids[0] == 1.0 && found.centroids[1] == 101.0
+    assert found.inertia == 4.0 && found.iterations < 50
+    assert found.labels[0] == found.labels[2] && found.labels[0] != found.labels[3]
+}
+
+test "naive bayes estimates and classifies" {
+    let model = mlbench.gaussian_nb.fit([0.0, 2.0, 10.0, 14.0, 12.0, 12.0], 1, [0, 0, 1, 1, 1, 1])
+    assert model.priors[0] == 2.0 / 6.0 && model.priors[1] == 4.0 / 6.0
+    assert model.means[0] == 1.0 && model.means[1] == 12.0
+    assert model.variances[0] == 1.0 + 1e-9 && model.variances[1] == 2.0 + 1e-9
+    let predicted = mlbench.gaussian_nb.predict(model, [-1.0, 3.0, 9.0], 1)
+    assert predicted[0] == 0 && predicted[1] == 0 && predicted[2] == 1
+}
+
+test "tree learns nested thresholds" {
+    // Label 1 only when the first feature is high and the second is low.
+    let x: Vec<f64> = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.2, 0.0, 0.3]
+    let labels: Vec<u64> = [0, 0, 1, 0, 1, 0]
+    for shared_sort in [false, true] {
+        let settings = mlbench.decision_tree.Settings { max_depth: 3, min_leaf: 1, shared_sort }
+        let nodes = mlbench.decision_tree.fit(x, 2, labels, settings)
+        assert nodes.len() == 5
+        let root: Vec<f64> = []
+        nodes[0].push_row(mut root)
+        assert root[0] == 0.0 && root[1] == 0.5 && root[2] == 1.0 && root[3] == 2.0
+        let predicted = mlbench.decision_tree.predict(nodes, x, 2)
+        for i in 0..6 { assert predicted[i] == labels[i] }
+    }
+}
+
+test "tree respects limits" {
+    let x: Vec<f64> = [0.0, 1.0, 2.0, 3.0]
+    let labels: Vec<u64> = [0, 1, 1, 1]
+    let base = mlbench.decision_tree.Settings { max_depth: 3, min_leaf: 1, shared_sort: false }
+    assert mlbench.decision_tree.fit(x, 1, labels, base).len() == 3
+    assert mlbench.decision_tree.fit(x, 1, labels, mlbench.decision_tree.Settings { max_depth: 0, ..base }).len() == 1
+    assert mlbench.decision_tree.fit(x, 1, labels, mlbench.decision_tree.Settings { min_leaf: 3, ..base }).len() == 1
+}
+
+test "merge sort orders every length" {
+    for n in 0..40u64 {
+        let samples = [mlbench.decision_tree.Sample { value: (i * 7919 % 13).to_f64(), label: i } for i in 0..n]
+        mlbench.decision_tree.merge_sort(mut samples)
+        assert samples.len() == n
+        for i in 1..samples.len() {
+            let p = samples[i - 1]
+            let q = samples[i]
+            assert p.value < q.value || (p.value == q.value && p.label < q.label)
+        }
+    }
+}

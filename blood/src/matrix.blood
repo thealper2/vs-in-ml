@@ -1,0 +1,38 @@
+/// Dense matrix products over flat row-major storage.
+namespace mlbench.matrix
+
+/// `out = a * b` with the i-k-j loop order. `a` is n x m, `b` is m x p.
+@inline(never)
+pub fn matmul(a: [f64], b: [f64], m: u64, p: u64, mut out: [f64])
+    requires m > 0 && p > 0 && b.len() == m * p && a.len() / m * p == out.len()
+{
+    for i in 0..a.len() / m {
+        let a_row = a[i * m..(i + 1) * m]
+        std.slice.fill(mut out[i * p..(i + 1) * p], 0.0)
+        for k in 0..m {
+            add_scaled(a_row[k], b[k * p..(k + 1) * p], mut out[i * p..(i + 1) * p])
+        }
+    }
+}
+
+/// `out += x * row`
+@inline
+fn add_scaled(x: f64, row: [f64], mut out: [f64]) {
+    for j in 0..out.len() {
+        out[j] += x * row[j]
+    }
+}
+
+/// `out = a * v` where `a` has `v.len()` columns.
+@inline(never)
+pub fn matvec(a: [f64], v: [f64], mut out: [f64]) requires v.len() > 0 && a.len() == out.len() * v.len() {
+    let cols = v.len()
+    for i in 0..out.len() {
+        let row = a[i * cols..(i + 1) * cols]
+        let total = 0.0
+        for j in 0..cols {
+            total += row[j] * v[j]
+        }
+        out[i] = total
+    }
+}

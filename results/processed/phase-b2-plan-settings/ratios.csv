@@ -1,0 +1,120 @@
+algorithm,samples,features,ratio,value,ci_low,ci_high,verdict
+kmeans,1000,8,rust_over_blood,0.8961,0.8788,0.9268,different
+kmeans,1000,8,rust_checked_over_blood,0.8938,0.8765,0.9126,different
+kmeans,1000,8,rust_llvm18_over_blood,0.958,0.9421,0.9775,different
+kmeans,1000,8,rust_llvm18_over_rust,1.0691,1.0378,1.0873,different
+kmeans,1000,8,rust_checked_over_rust,0.9975,0.9662,1.0173,no clear difference
+kmeans,1000,8,python_over_blood,159.5901,155.4959,162.6785,different
+kmeans,1000,8,python_over_rust,178.0939,171.8005,181.2558,different
+kmeans,1000,8,noise_rust,1.0175,0.9795,1.0479,no clear difference
+kmeans,1000,8,noise_blood,1.008,0.9888,1.0291,no clear difference
+kmeans,1000,8,rust_aligned_over_rust,0.999,0.9613,1.0159,no clear difference
+kmeans,1000,8,rust_aligned_over_blood,0.8952,0.8685,0.9125,different
+kmeans,10000,16,rust_over_blood,0.9063,0.8913,0.9229,different
+kmeans,10000,16,rust_checked_over_blood,0.9146,0.9045,0.921,different
+kmeans,10000,16,rust_llvm18_over_blood,0.91,0.8903,0.9243,different
+kmeans,10000,16,rust_llvm18_over_rust,1.0041,0.9762,1.0247,no clear difference
+kmeans,10000,16,rust_checked_over_rust,1.0091,0.992,1.0223,no clear difference
+kmeans,10000,16,python_over_blood,139.7079,131.8853,149.4874,different
+kmeans,10000,16,python_over_rust,154.1556,145.4845,165.6445,different
+kmeans,10000,16,noise_rust,1.0096,0.9861,1.0317,no clear difference
+kmeans,10000,16,noise_blood,1.0105,0.9868,1.0264,no clear difference
+kmeans,10000,16,rust_aligned_over_rust,1.0165,0.9904,1.0394,no clear difference
+kmeans,10000,16,rust_aligned_over_blood,0.9212,0.9012,0.9376,different
+kmeans,10000,16,rust_plain_over_rust,1.0331,1.0085,1.054,different
+kmeans,10000,16,rust_native_over_rust,1.0053,0.9788,1.0427,no clear difference
+kmeans,10000,16,rust_lto_over_rust,0.9965,0.9726,1.0129,no clear difference
+kmeans,10000,16,blood_native_over_blood,0.9888,0.9768,1.0351,no clear difference
+kmeans,10000,16,blood_lto_over_blood,1.0242,1.0058,1.0401,different
+kmeans,100000,32,rust_over_blood,0.9624,0.9311,0.9946,different
+kmeans,100000,32,rust_checked_over_blood,0.9654,0.9401,0.9945,different
+kmeans,100000,32,rust_llvm18_over_blood,0.976,0.9398,1.0101,no clear difference
+kmeans,100000,32,rust_llvm18_over_rust,1.0141,0.9766,1.0488,no clear difference
+kmeans,100000,32,rust_checked_over_rust,1.0031,0.9803,1.0309,no clear difference
+kmeans,100000,32,python_over_blood,108.1553,104.9494,111.8551,different
+kmeans,100000,32,python_over_rust,112.379,109.1039,116.5204,different
+kmeans,100000,32,noise_rust,1.0,0.9701,1.0227,no clear difference
+kmeans,100000,32,noise_blood,0.9931,0.9609,1.0243,no clear difference
+kmeans,100000,32,rust_aligned_over_rust,0.9911,0.9673,1.0315,no clear difference
+kmeans,100000,32,rust_aligned_over_blood,0.9539,0.9273,0.9948,different
+kmeans,500000,32,rust_over_blood,0.9628,0.9426,0.9956,different
+kmeans,500000,32,rust_checked_over_blood,0.9606,0.9368,0.9916,different
+kmeans,500000,32,rust_llvm18_over_blood,0.9438,0.9238,0.9692,different
+kmeans,500000,32,rust_llvm18_over_rust,0.9803,0.9553,0.9976,different
+kmeans,500000,32,rust_checked_over_rust,0.9977,0.968,1.0209,no clear difference
+kmeans,500000,32,python_over_blood,109.7423,106.8442,112.4324,different
+kmeans,500000,32,python_over_rust,113.9809,110.3413,115.372,different
+kmeans,500000,32,noise_rust,1.0008,0.9733,1.0214,no clear difference
+kmeans,500000,32,noise_blood,0.9959,0.971,1.0226,no clear difference
+kmeans,500000,32,rust_aligned_over_rust,0.9887,0.9612,1.0107,no clear difference
+kmeans,500000,32,rust_aligned_over_blood,0.9519,0.9288,0.9861,different
+kmeans,500000,32,rust_plain_over_rust,1.0042,0.9666,1.0214,no clear difference
+kmeans,500000,32,rust_native_over_rust,0.9878,0.961,1.017,no clear difference
+kmeans,500000,32,rust_lto_over_rust,1.0,0.9712,1.0382,no clear difference
+kmeans,500000,32,blood_native_over_blood,1.0543,1.0255,1.0798,different
+kmeans,500000,32,blood_lto_over_blood,0.9864,0.9659,1.017,no clear difference
+tree,1000,8,rust_over_blood,0.5231,0.5118,0.5351,different
+tree,1000,8,rust_checked_over_blood,0.5218,0.5059,0.5353,different
+tree,1000,8,rust_llvm18_over_blood,0.5472,0.5342,0.5591,different
+tree,1000,8,rust_llvm18_over_rust,1.046,1.025,1.0653,different
+tree,1000,8,rust_checked_over_rust,0.9976,0.9691,1.0201,no clear difference
+tree,1000,8,python_over_blood,9.7949,9.3802,10.1497,different
+tree,1000,8,python_over_rust,18.7243,18.0111,19.362,different
+tree,1000,8,noise_rust,1.018,0.992,1.0396,no clear difference
+tree,1000,8,noise_blood,0.9979,0.9792,1.0196,no clear difference
+tree,1000,8,rust_aligned_over_rust,0.9962,0.9702,1.0113,no clear difference
+tree,1000,8,rust_aligned_over_blood,0.5211,0.5057,0.5322,different
+tree,10000,16,rust_over_blood,0.4763,0.4564,0.4875,different
+tree,10000,16,rust_checked_over_blood,0.475,0.4599,0.4873,different
+tree,10000,16,rust_llvm18_over_blood,0.507,0.4863,0.5249,different
+tree,10000,16,rust_llvm18_over_rust,1.0644,1.0274,1.1161,different
+tree,10000,16,rust_checked_over_rust,0.9972,0.9692,1.0422,no clear difference
+tree,10000,16,python_over_blood,12.0208,9.6686,14.0205,different
+tree,10000,16,python_over_rust,25.2393,20.35,29.441,different
+tree,10000,16,noise_rust,0.9827,0.9569,1.0261,no clear difference
+tree,10000,16,noise_blood,0.9999,0.9735,1.0281,no clear difference
+tree,10000,16,rust_aligned_over_rust,0.9757,0.9499,1.0092,no clear difference
+tree,10000,16,rust_aligned_over_blood,0.4647,0.4515,0.4708,different
+tree,10000,16,rust_plain_over_rust,1.014,0.9741,1.118,no clear difference
+tree,10000,16,rust_native_over_rust,0.9193,0.8829,0.981,different
+tree,10000,16,rust_lto_over_rust,0.999,0.9483,1.0358,no clear difference
+tree,10000,16,blood_native_over_blood,0.9708,0.9392,1.038,no clear difference
+tree,10000,16,blood_lto_over_blood,1.0474,1.0218,1.1164,different
+tree,50000,16,rust_over_blood,0.4294,0.41,0.4628,different
+tree,50000,16,rust_checked_over_blood,0.4437,0.4154,0.4737,different
+tree,50000,16,rust_llvm18_over_blood,0.4683,0.4485,0.4986,different
+tree,50000,16,rust_llvm18_over_rust,1.0906,1.0254,1.1456,different
+tree,50000,16,rust_checked_over_rust,1.0335,0.9518,1.0843,no clear difference
+tree,50000,16,python_over_blood,16.0567,12.9333,18.2087,different
+tree,50000,16,python_over_rust,37.3962,29.6484,42.403,different
+tree,50000,16,noise_rust,1.0047,0.9119,1.0535,no clear difference
+tree,50000,16,noise_blood,0.984,0.9421,1.0516,no clear difference
+tree,50000,16,rust_aligned_over_rust,0.9945,0.9144,1.051,no clear difference
+tree,50000,16,rust_aligned_over_blood,0.427,0.4014,0.4585,different
+tree_shared,1000,8,rust_over_blood,0.9536,0.9342,0.977,different
+tree_shared,1000,8,rust_checked_over_blood,0.9255,0.9088,0.9488,different
+tree_shared,1000,8,rust_llvm18_over_blood,0.9161,0.8993,0.947,different
+tree_shared,1000,8,rust_llvm18_over_rust,0.9607,0.9443,0.9913,different
+tree_shared,1000,8,rust_checked_over_rust,0.9705,0.9555,0.9931,different
+tree_shared,1000,8,python_over_blood,21.9772,21.4692,22.8371,different
+tree_shared,1000,8,python_over_rust,23.0467,22.5465,23.8927,different
+tree_shared,1000,8,noise_rust,1.0192,0.9897,1.0387,no clear difference
+tree_shared,1000,8,noise_blood,1.0,0.966,1.0381,no clear difference
+tree_shared,1000,8,rust_aligned_over_rust,0.9646,0.9486,0.9826,different
+tree_shared,1000,8,rust_aligned_over_blood,0.9198,0.9025,0.9421,different
+tree_shared,10000,16,rust_over_blood,0.9422,0.9129,0.9758,different
+tree_shared,10000,16,rust_checked_over_blood,0.9088,0.8851,0.9439,different
+tree_shared,10000,16,rust_llvm18_over_blood,0.9122,0.8953,0.9545,different
+tree_shared,10000,16,rust_llvm18_over_rust,0.9682,0.9478,1.0112,no clear difference
+tree_shared,10000,16,rust_checked_over_rust,0.9646,0.9387,1.0018,no clear difference
+tree_shared,10000,16,python_over_blood,24.9882,22.8777,26.6372,different
+tree_shared,10000,16,python_over_rust,26.5223,24.3121,28.3745,different
+tree_shared,10000,16,noise_rust,0.9908,0.9689,1.0268,no clear difference
+tree_shared,10000,16,noise_blood,0.9931,0.9714,1.031,no clear difference
+tree_shared,10000,16,rust_aligned_over_rust,0.9413,0.9188,0.9846,different
+tree_shared,10000,16,rust_aligned_over_blood,0.8869,0.866,0.9286,different
+tree_shared,10000,16,rust_plain_over_rust,1.0786,1.034,1.1239,different
+tree_shared,10000,16,rust_native_over_rust,0.9441,0.9193,1.0012,no clear difference
+tree_shared,10000,16,rust_lto_over_rust,0.9619,0.9358,1.103,no clear difference
+tree_shared,10000,16,blood_native_over_blood,0.9352,0.9106,0.962,different
+tree_shared,10000,16,blood_lto_over_blood,1.0266,0.9924,1.0672,no clear difference

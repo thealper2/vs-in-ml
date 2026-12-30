@@ -1,0 +1,5 @@
+Package {
+    name: "mlbench"
+    version: "0.1.0"
+    entry: "mlbench.main"
+}

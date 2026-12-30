@@ -1,0 +1,57 @@
+/// Element-wise operations and reductions over vectors.
+namespace mlbench.vector
+
+@derive(Copy)
+pub struct Moments {
+    pub sum: f64
+    pub mean: f64
+    pub variance: f64
+}
+
+@inline(never)
+pub fn add(a: [f64], b: [f64], mut out: [f64]) requires a.len() == b.len() && out.len() == a.len() {
+    for i in 0..out.len() {
+        out[i] = a[i] + b[i]
+    }
+}
+
+@inline(never)
+pub fn mul(a: [f64], b: [f64], mut out: [f64]) requires a.len() == b.len() && out.len() == a.len() {
+    for i in 0..out.len() {
+        out[i] = a[i] * b[i]
+    }
+}
+
+@inline(never)
+pub fn dot(a: [f64], b: [f64]) -> f64 requires a.len() == b.len() {
+    let total = 0.0
+    for i in 0..a.len() {
+        total += a[i] * b[i]
+    }
+    total
+}
+
+/// Sum, mean and population variance, in two passes.
+@inline(never)
+pub fn moments(a: [f64]) -> Moments requires a.len() > 0 {
+    let n = a.len().to_f64()
+    let sum = 0.0
+    for x in a {
+        sum += x
+    }
+    let mean = sum / n
+    let squares = 0.0
+    for x in a {
+        squares += (x - mean) * (x - mean)
+    }
+    Moments { sum, mean, variance: squares / n }
+}
+
+@inline(never)
+pub fn euclidean(a: [f64], b: [f64]) -> f64 requires a.len() == b.len() {
+    let total = 0.0
+    for i in 0..a.len() {
+        total += (a[i] - b[i]) * (a[i] - b[i])
+    }
+    std.f64.sqrt(total)
+}

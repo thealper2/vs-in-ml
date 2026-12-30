@@ -1,0 +1,216 @@
+/// Benchmark program: see docs/methodology.md for the command-line contract.
+namespace mlbench
+
+/// The algorithm name is unknown, or its inputs have the wrong count or shape.
+pub struct BadWorkload { algo: str }
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, BadWorkload } {
+    provide { std.sys.Host } {
+        let cfg = mlbench.harness.parse_args(std.os.args())?
+        let start = std.perf.now_ns()
+        let inputs: Vec<mlbench.data.Matrix> = []
+        for path in cfg.inputs {
+            inputs.push(mlbench.data.read_matrix(path)?)
+        }
+        let load_ns = std.perf.now_ns() - start
+        mlbench.harness.reset_peak_rss()?
+        if cfg.mode == .Load {
+            mlbench.harness.report(load_ns, mlbench.harness.Timing.empty(), [])?
+            return
+        }
+        let output: Vec<f64> = []
+        let timing = execute(cfg, inputs, mut output)?
+        mlbench.harness.report(load_ns, timing, output)?
+        if cfg.mode == .Verify {
+            mlbench.data.write_vector(cfg.out, output)?
+        }
+    }
+}
+
+/// Run the named kernel and leave its result in `out`.
+///
+/// Slice lengths pass through `black_box` so the optimiser cannot treat
+/// repeated calls as the same computation.
+fn execute(cfg: mlbench.harness.Config, inputs: Vec<mlbench.data.Matrix>, mut out: Vec<f64>) -> mlbench.harness.Timing
+    needs { std.sys.Fs, std.sys.Clock } fails { BadWorkload, std.Malformed }
+{
+    let algo = cfg.algo
+    if algo == "noop" {
+        return mlbench.harness.measure(cfg) { => let _ = 0u64.black_box() }
+    }
+    if inputs.len() == 1 {
+        let x = inputs[0].values.view_of()
+        let n = x.len()
+        let cols = inputs[0].cols
+        if algo == "moments" {
+            let last = mlbench.vector.Moments { sum: 0.0, mean: 0.0, variance: 0.0 }
+            let timing = mlbench.harness.measure(cfg) { =>
+                last = mlbench.vector.moments(x[..n.black_box()])
+                let _ = last.variance.black_box()
+            }
+            out = [last.sum, last.mean, last.variance]
+            return timing
+        }
+        if algo == "kmeans" {
+            let settings = mlbench.kmeans.Settings {
+                clusters: cfg.param("k")?.to_u64(),
+                iterations: cfg.param("iterations")?.to_u64(),
+                tolerance: cfg.param("tolerance")?,
+                seed: cfg.param("seed")?.to_u64(),
+            }
+            let last = mlbench.kmeans.Clustering { centroids: [], labels: [], inertia: 0.0, iterations: 0 }
+            let timing = mlbench.harness.measure(cfg) { => last = mlbench.kmeans.cluster(x[..n.black_box()], cols, settings) }
+            for v in last.centroids { out.push(v) }
+            for label in last.labels { out.push(label.to_f64()) }
+            out.push(last.inertia)
+            out.push(last.iterations.to_f64())
+            return timing
+        }
+        if algo == "pca" {
+            let count = cfg.param("components")?.to_u64()
+            let last = mlbench.pca.Pca { variances: [], components: [], projected: [] }
+            let timing = mlbench.harness.measure(cfg) { => last = mlbench.pca.fit_transform(x[..n.black_box()], cols, count) }
+            for v in last.variances { out.push(v) }
+            for v in last.components { out.push(v) }
+            for v in last.projected { out.push(v) }
+            return timing
+        }
+        if algo == "dbscan" {
+            let radius = cfg.param("radius")?
+            let min_rows = cfg.param("min_rows")?.to_u64()
+            let last: Vec<i64> = []
+            let timing = mlbench.harness.measure(cfg) { => last = mlbench.dbscan.cluster(x[..n.black_box()], cols, radius, min_rows) }
+            for label in last { out.push(label.to_f64()) }
+            return timing
+        }
+        out = Vec.filled<f64>(n, 0.0)
+        if algo == "min_max" {
+            return mlbench.harness.measure(cfg) { => mlbench.scaling.min_max(x[..n.black_box()], cols, mut out) }
+        }
+        if algo == "standardize" {
+            return mlbench.harness.measure(cfg) { => mlbench.scaling.standardize(x[..n.black_box()], cols, mut out) }
+        }
+    }
+    if inputs.len() == 2 {
+        let a = inputs[0].values.view_of()
+        let b = inputs[1].values.view_of()
+        let n = a.len()
+        if algo == "matmul" && inputs[0].cols == inputs[1].rows {
+            let m = inputs[0].cols
+            let p = inputs[1].cols
+            out = Vec.filled<f64>(inputs[0].rows * p, 0.0)
+            return mlbench.harness.measure(cfg) { => mlbench.matrix.matmul(a[..n.black_box()], b, m, p, mut out) }
+        }
+        if algo == "matvec" && inputs[0].cols == b.len() {
+            out = Vec.filled<f64>(inputs[0].rows, 0.0)
+            return mlbench.harness.measure(cfg) { => mlbench.matrix.matvec(a[..n.black_box()], b, mut out) }
+        }
+        if inputs[0].rows == b.len() && (algo == "linreg" || algo == "logreg" || algo == "logreg_shared") {
+            let cols = inputs[0].cols
+            let settings = mlbench.linear_regression.Descent {
+                learning_rate: cfg.param("lr")?, iterations: cfg.param("iterations")?.to_u64(),
+            }
+            let last = mlbench.linear_regression.Model { weights: [], bias: 0.0, losses: [] }
+            let timing = if algo == "linreg" {
+                mlbench.harness.measure(cfg) { => last = mlbench.linear_regression.train(a[..n.black_box()], cols, b, settings) }
+            } else if algo == "logreg" {
+                mlbench.harness.measure(cfg) { => last = mlbench.logistic_regression.train(a[..n.black_box()], cols, b, settings) }
+            } else {
+                mlbench.harness.measure(cfg) { => last = mlbench.logistic_regression.train_shared(a[..n.black_box()], cols, b, settings) }
+            }
+            // The output is the weights, the bias, then the losses.
+            for w in last.weights { out.push(w) }
+            out.push(last.bias)
+            for loss in last.losses { out.push(loss) }
+            return timing
+        }
+        if inputs[0].rows == b.len() && algo == "gnb" {
+            let cols = inputs[0].cols
+            let labels = [label.to_u64() for label in b]
+            let model = mlbench.gaussian_nb.Model { priors: [], means: [], variances: [] }
+            let predicted: Vec<u64> = []
+            let timing = mlbench.harness.measure(cfg) { =>
+                model = mlbench.gaussian_nb.fit(a[..n.black_box()], cols, labels)
+                predicted = mlbench.gaussian_nb.predict(model, a[..n.black_box()], cols)
+            }
+            for v in model.priors { out.push(v) }
+            for v in model.means { out.push(v) }
+            for v in model.variances { out.push(v) }
+            for class in predicted { out.push(class.to_f64()) }
+            return timing
+        }
+        if inputs[0].rows == b.len() && (algo == "tree" || algo == "tree_shared") {
+            let cols = inputs[0].cols
+            let settings = mlbench.decision_tree.Settings {
+                max_depth: cfg.param("depth")?.to_u64(),
+                min_leaf: cfg.param("min_leaf")?.to_u64(),
+                shared_sort: algo == "tree_shared",
+            }
+            let labels = [label.to_u64() for label in b]
+            let nodes: Vec<mlbench.decision_tree.Node> = []
+            let predicted: Vec<u64> = []
+            let timing = mlbench.harness.measure(cfg) { =>
+                nodes = mlbench.decision_tree.fit(a[..n.black_box()], cols, labels, settings)
+                predicted = mlbench.decision_tree.predict(nodes, a[..n.black_box()], cols)
+            }
+            for node in nodes { node.push_row(mut out) }
+            for class in predicted { out.push(class.to_f64()) }
+            return timing
+        }
+        if n == b.len() && (algo == "vec_add" || algo == "vec_mul") {
+            out = Vec.filled<f64>(n, 0.0)
+            if algo == "vec_add" {
+                return mlbench.harness.measure(cfg) { => mlbench.vector.add(a[..n.black_box()], b, mut out) }
+            }
+            return mlbench.harness.measure(cfg) { => mlbench.vector.mul(a[..n.black_box()], b, mut out) }
+        }
+        if n == b.len() && (algo == "dot" || algo == "euclidean") {
+            let last = 0.0
+            let timing = if algo == "dot" {
+                mlbench.harness.measure(cfg) { => last = mlbench.vector.dot(a[..n.black_box()], b).black_box() }
+            } else {
+                mlbench.harness.measure(cfg) { => last = mlbench.vector.euclidean(a[..n.black_box()], b).black_box() }
+            }
+            out = [last]
+            return timing
+        }
+    }
+    if inputs.len() == 3 && algo == "knn" {
+        let x = inputs[0].values.view_of()
+        let labels = [label.to_u64() for label in inputs[1].values]
+        let queries = inputs[2].values.view_of()
+        let cols = inputs[0].cols
+        let k = cfg.param("k")?.to_u64()
+        if labels.len() == inputs[0].rows && inputs[2].cols == cols {
+            let n = x.len()
+            let last: Vec<u64> = []
+            let timing = mlbench.harness.measure(cfg) { => last = mlbench.knn.classify(x[..n.black_box()], cols, labels, queries, k) }
+            for class in last { out.push(class.to_f64()) }
+            return timing
+        }
+    }
+    if inputs.len() == 3 && (algo == "mlp" || algo == "mlp_shared") {
+        let x = inputs[0].values.view_of()
+        let y = inputs[1].values.view_of()
+        let start = inputs[2].values.view_of()
+        let cols = inputs[0].cols
+        let settings = mlbench.mlp.Settings {
+            learning_rate: cfg.param("lr")?,
+            batch: cfg.param("batch")?.to_u64(),
+            epochs: cfg.param("epochs")?.to_u64(),
+        }
+        if y.len() == inputs[0].rows {
+            let n = x.len()
+            let last = mlbench.mlp.Network { parameters: [], losses: [] }
+            let timing = if algo == "mlp" {
+                mlbench.harness.measure(cfg) { => last = mlbench.mlp.train(x[..n.black_box()], cols, y, start, settings) }
+            } else {
+                mlbench.harness.measure(cfg) { => last = mlbench.mlp.train_shared(x[..n.black_box()], cols, y, start, settings) }
+            }
+            for v in last.parameters { out.push(v) }
+            for loss in last.losses { out.push(loss) }
+            return timing
+        }
+    }
+    fail BadWorkload { algo: algo.clone() }
+}

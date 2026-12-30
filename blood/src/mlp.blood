@@ -1,0 +1,169 @@
+/// Neural network with two ReLU hidden layers and one sigmoid output unit,
+/// trained by mini-batch gradient descent on the binary cross-entropy.
+namespace mlbench.mlp
+
+/// Units in the two hidden layers.
+const HIDDEN1: u64 = 32
+const HIDDEN2: u64 = 16
+/// Keeps probabilities away from 0 and 1, where the loss is infinite.
+const MIN_PROBABILITY: f64 = 1e-15
+
+@derive(Copy)
+pub struct Settings {
+    pub learning_rate: f64
+    pub batch: u64
+    pub epochs: u64
+}
+
+/// `parameters` holds, layer by layer, the weights (one row per unit) and then
+/// the biases. `losses[i]` is the mean loss seen during epoch `i`.
+pub struct Network {
+    pub parameters: Vec<f64>
+    pub losses: Vec<f64>
+}
+
+struct Layer {
+    inputs: u64
+    weights: Vec<f64>
+    biases: Vec<f64>
+    weight_gradients: Vec<f64>
+    bias_gradients: Vec<f64>
+}
+
+fn Layer.create(inputs: u64, units: u64, parameters: [f64]) -> Layer requires parameters.len() == (inputs + 1) * units {
+    Layer {
+        inputs,
+        weights: parameters[..inputs * units].to_vec(),
+        biases: parameters[inputs * units..].to_vec(),
+        weight_gradients: Vec.filled<f64>(inputs * units, 0.0),
+        bias_gradients: Vec.filled<f64>(units, 0.0),
+    }
+}
+
+/// The weighted sum of every unit.
+@inline
+fn Layer.scores(layer: Layer, input: [f64], mut out: [f64]) {
+    let d = layer.inputs
+    for i in 0..out.len() {
+        out[i] = mlbench.linear_regression.dot(layer.weights[i * d..(i + 1) * d], input) + layer.biases[i]
+    }
+}
+
+/// Add one row's gradient, given the loss gradient of every unit's score.
+@inline
+fn Layer.accumulate(mut layer: Layer, errors: [f64], input: [f64]) {
+    let d = layer.inputs
+    for i in 0..errors.len() {
+        mlbench.linear_regression.add_scaled(errors[i], input, mut layer.weight_gradients[i * d..(i + 1) * d])
+        layer.bias_gradients[i] += errors[i]
+    }
+}
+
+/// Pass the errors back to the ReLU layer that produced `input`.
+@inline
+fn Layer.propagate(layer: Layer, errors: [f64], input: [f64], mut out: [f64]) {
+    let d = layer.inputs
+    out.fill(0.0)
+    for i in 0..errors.len() {
+        mlbench.linear_regression.add_scaled(errors[i], layer.weights[i * d..(i + 1) * d], mut out)
+    }
+    for j in 0..out.len() {
+        out[j] = if input[j] > 0.0 { out[j] } else { 0.0 }
+    }
+}
+
+/// Apply the summed gradients and reset them.
+fn Layer.update(mut layer: Layer, step: f64) {
+    mlbench.linear_regression.add_scaled(-step, layer.weight_gradients, mut layer.weights)
+    mlbench.linear_regression.add_scaled(-step, layer.bias_gradients, mut layer.biases)
+    std.slice.fill(mut layer.weight_gradients, 0.0)
+    std.slice.fill(mut layer.bias_gradients, 0.0)
+}
+
+@inline
+fn relu(mut values: [f64]) {
+    for j in 0..values.len() {
+        values[j] = if values[j] > 0.0 { values[j] } else { 0.0 }
+    }
+}
+
+/// Number of parameters of a network with `cols` inputs.
+pub fn parameter_count(cols: u64) -> u64 {
+    (cols + 1) * HIDDEN1 + (HIDDEN1 + 1) * HIDDEN2 + HIDDEN2 + 1
+}
+
+/// Train with the standard library's `exp` and `ln`.
+@inline(never)
+pub fn train(x: [f64], cols: u64, y: [f64], start: [f64], settings: Settings) -> Network
+    requires cols > 0 && y.len() > 0 && x.len() == y.len() * cols && settings.batch > 0 && start.len() == parameter_count(cols)
+{
+    train_with(x, cols, y, start, settings, { v => std.f64.exp(v) }, { v => std.f64.ln(v) })
+}
+
+/// Control: train with the `exp` and `ln` shared by all three languages.
+@inline(never)
+pub fn train_shared(x: [f64], cols: u64, y: [f64], start: [f64], settings: Settings) -> Network
+    requires cols > 0 && y.len() > 0 && x.len() == y.len() * cols && settings.batch > 0 && start.len() == parameter_count(cols)
+{
+    train_with(x, cols, y, start, settings, { v => mlbench.shared_math.exp(v) }, { v => mlbench.shared_math.ln(v) })
+}
+
+/// Train from the given starting parameters. Rows are used in order, without
+/// shuffling, and the last batch may be smaller. Labels are 0.0 or 1.0.
+@inline
+fn train_with(
+    x: [f64], cols: u64, y: [f64], start: [f64], settings: Settings, exp: f64 -> f64, ln: f64 -> f64,
+) -> Network {
+    let first = (cols + 1) * HIDDEN1
+    let second = first + (HIDDEN1 + 1) * HIDDEN2
+    let hidden1 = Layer.create(cols, HIDDEN1, start[..first])
+    let hidden2 = Layer.create(HIDDEN1, HIDDEN2, start[first..second])
+    let output = Layer.create(HIDDEN2, 1, start[second..])
+    let values1 = Vec.filled<f64>(HIDDEN1, 0.0)
+    let errors1 = Vec.filled<f64>(HIDDEN1, 0.0)
+    let values2 = Vec.filled<f64>(HIDDEN2, 0.0)
+    let errors2 = Vec.filled<f64>(HIDDEN2, 0.0)
+    let score = Vec.filled<f64>(1, 0.0)
+    let error = Vec.filled<f64>(1, 0.0)
+    let losses = Vec.with_capacity<f64>(settings.epochs)
+    for _ in 0..settings.epochs {
+        let loss: f64 = 0.0
+        let at = 0u64
+        while at < y.len() {
+            let end = std.num.min(at + settings.batch, y.len())
+            for i in at..end {
+                let row = x[i * cols..(i + 1) * cols]
+                hidden1.scores(row, mut values1)
+                relu(mut values1)
+                hidden2.scores(values1, mut values2)
+                relu(mut values2)
+                output.scores(values2, mut score)
+
+                let probability = 1.0 / (1.0 + exp(-score[0]))
+                let likelihood = if y[i] > 0.5 { probability } else { 1.0 - probability }
+                loss -= ln(if likelihood < MIN_PROBABILITY { MIN_PROBABILITY } else { likelihood })
+
+                error[0] = probability - y[i]
+                output.propagate(error, values2, mut errors2)
+                hidden2.propagate(errors2, values1, mut errors1)
+                output.accumulate(error, values2)
+                hidden2.accumulate(errors2, values1)
+                hidden1.accumulate(errors1, row)
+            }
+            let step = settings.learning_rate / (end - at).to_f64()
+            hidden1.update(step)
+            hidden2.update(step)
+            output.update(step)
+            at = end
+        }
+        losses.push(loss / y.len().to_f64())
+    }
+    let parameters = Vec.with_capacity<f64>(start.len())
+    for v in hidden1.weights { parameters.push(v) }
+    for v in hidden1.biases { parameters.push(v) }
+    for v in hidden2.weights { parameters.push(v) }
+    for v in hidden2.biases { parameters.push(v) }
+    for v in output.weights { parameters.push(v) }
+    for v in output.biases { parameters.push(v) }
+    Network { parameters, losses }
+}

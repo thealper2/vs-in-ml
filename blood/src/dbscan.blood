@@ -1,0 +1,57 @@
+/// Density-based clustering (DBSCAN) with a brute-force neighbour search.
+namespace mlbench.dbscan
+
+pub const NOISE: i64 = -1
+const UNVISITED: i64 = -2
+
+/// Label every row with its cluster number, or `NOISE`.
+///
+/// Rows within `radius` are neighbours, and a row is its own neighbour. A row
+/// with at least `min_rows` neighbours is a core row. Clusters are numbered by
+/// their first core row. A border row joins the first cluster that reaches it.
+@inline(never)
+pub fn cluster(x: [f64], cols: u64, radius: f64, min_rows: u64) -> Vec<i64>
+    requires cols > 0 && x.len() % cols == 0
+{
+    let limit = radius * radius
+    let labels = Vec.filled<i64>(x.len() / cols, UNVISITED)
+    let clusters = 0i64
+    let neighbours: Vec<u64> = []
+    let queue: Vec<u64> = []
+    for start in 0..labels.len() {
+        if labels[start] != UNVISITED { continue }
+        find_neighbours(x, cols, start, limit, mut neighbours)
+        if neighbours.len() < min_rows {
+            labels[start] = NOISE
+            continue
+        }
+        labels[start] = clusters
+        queue.clear()
+        claim(neighbours, clusters, mut labels, mut queue)
+        let next = 0u64
+        while next < queue.len() {
+            find_neighbours(x, cols, queue[next], limit, mut neighbours)
+            next += 1
+            if neighbours.len() >= min_rows { claim(neighbours, clusters, mut labels, mut queue) }
+        }
+        clusters += 1
+    }
+    labels
+}
+
+/// Add free rows to the cluster. Rows never searched before join the queue;
+/// noise rows are already known not to be core rows.
+fn claim(neighbours: [u64], number: i64, mut labels: [i64], mut queue: Vec<u64>) {
+    for row in neighbours {
+        if labels[row] == UNVISITED { queue.push(row) }
+        if labels[row] < 0 { labels[row] = number }
+    }
+}
+
+fn find_neighbours(x: [f64], cols: u64, center: u64, limit: f64, mut out: Vec<u64>) {
+    out.clear()
+    let query = x[center * cols..(center + 1) * cols]
+    for i in 0..x.len() / cols {
+        if mlbench.knn.squared_distance(x[i * cols..(i + 1) * cols], query) <= limit { out.push(i) }
+    }
+}

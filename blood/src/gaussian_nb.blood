@@ -1,0 +1,101 @@
+/// Gaussian naive Bayes classification.
+namespace mlbench.gaussian_nb
+
+/// Added to every variance, so constant features cannot divide by zero.
+const SMOOTHING: f64 = 1e-9
+
+/// `means` and `variances` are row-major with one row per class.
+pub struct Model {
+    pub priors: Vec<f64>
+    pub means: Vec<f64>
+    pub variances: Vec<f64>
+}
+
+/// Estimate the class priors and the mean and variance of every feature.
+/// Every class from 0 to the largest label must occur.
+@inline(never)
+pub fn fit(x: [f64], cols: u64, labels: [u64]) -> Model
+    requires cols > 0 && labels.len() > 0 && x.len() == labels.len() * cols
+{
+    let classes = 0u64
+    for label in labels {
+        if label >= classes { classes = label + 1 }
+    }
+    let counts = Vec.filled<u64>(classes, 0)
+    let means = Vec.filled<f64>(classes * cols, 0.0)
+    for i in 0..labels.len() {
+        let c = labels[i]
+        counts[c] += 1
+        mlbench.kmeans.add_row(x[i * cols..(i + 1) * cols], mut means[c * cols..(c + 1) * cols])
+    }
+    for c in 0..classes {
+        assert counts[c] > 0
+        for j in 0..cols { means[c * cols + j] = means[c * cols + j] / counts[c].to_f64() }
+    }
+    let variances = Vec.filled<f64>(classes * cols, 0.0)
+    for i in 0..labels.len() {
+        let c = labels[i]
+        add_squares(x[i * cols..(i + 1) * cols], means[c * cols..(c + 1) * cols], mut variances[c * cols..(c + 1) * cols])
+    }
+    for c in 0..classes {
+        for j in 0..cols {
+            variances[c * cols + j] = variances[c * cols + j] / counts[c].to_f64() + SMOOTHING
+        }
+    }
+    let priors = [count.to_f64() / labels.len().to_f64() for count in counts]
+    Model { priors, means, variances }
+}
+
+/// `out += (row - means)^2`
+@inline
+fn add_squares(row: [f64], means: [f64], mut out: [f64]) {
+    for j in 0..out.len() {
+        out[j] += (row[j] - means[j]) * (row[j] - means[j])
+    }
+}
+
+/// The class with the highest log probability for every row. Ties prefer the
+/// smaller class.
+@inline(never)
+pub fn predict(model: Model, x: [f64], cols: u64) -> Vec<u64>
+    requires cols > 0 && x.len() % cols == 0 && model.means.len() == model.priors.len() * cols
+{
+    let classes = model.priors.len()
+    // The part of each log density that does not depend on the row.
+    let constants = Vec.with_capacity<f64>(classes)
+    for c in 0..classes {
+        let spread = 0.0
+        for variance in model.variances[c * cols..(c + 1) * cols] {
+            spread += std.f64.ln(std.f64.TAU * variance)
+        }
+        constants.push(std.f64.ln(model.priors[c]) - 0.5 * spread)
+    }
+    let rows = x.len() / cols
+    let out = Vec.with_capacity<u64>(rows)
+    for i in 0..rows {
+        let row = x[i * cols..(i + 1) * cols]
+        let best = 0u64
+        let best_score = std.f64.NEG_INFINITY
+        for c in 0..classes {
+            let distance = scaled_distance(
+                row, model.means[c * cols..(c + 1) * cols], model.variances[c * cols..(c + 1) * cols],
+            )
+            let score = constants[c] - 0.5 * distance
+            if score > best_score {
+                best = c
+                best_score = score
+            }
+        }
+        out.push(best)
+    }
+    out
+}
+
+@inline
+fn scaled_distance(row: [f64], means: [f64], variances: [f64]) -> f64 {
+    let total = 0.0
+    for j in 0..row.len() {
+        total += (row[j] - means[j]) * (row[j] - means[j]) / variances[j]
+    }
+    total
+}

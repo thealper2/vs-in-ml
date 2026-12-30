@@ -1,0 +1,170 @@
+/// Binary classification tree with Gini impurity.
+namespace mlbench.decision_tree
+
+@derive(Copy)
+pub struct Settings {
+    pub max_depth: u64
+    /// Smallest number of rows allowed on either side of a split.
+    pub min_leaf: u64
+    /// Control: use the merge sort shared by all three languages.
+    pub shared_sort: bool
+}
+
+/// Nodes live in one vector and point to their children by index. Node 0 is
+/// the root. Rows with `value <= threshold` go left.
+@derive(Copy)
+pub enum Node {
+    Leaf { class: u64 },
+    Split { feature: u64, threshold: f64, left: u64, right: u64 },
+}
+
+/// Append feature (-1 for a leaf), threshold, left, right, class.
+pub fn Node.push_row(node: Node, mut out: Vec<f64>) {
+    let row: [f64; 5] = match node {
+        Node.Leaf { class } => [-1.0, 0.0, 0.0, 0.0, class.to_f64()],
+        Node.Split { feature, threshold, left, right } =>
+            [feature.to_f64(), threshold, left.to_f64(), right.to_f64(), 0.0],
+    }
+    for v in row { out.push(v) }
+}
+
+@derive(Copy)
+pub struct Sample {
+    pub value: f64
+    pub label: u64
+}
+
+@derive(Copy)
+struct Cut {
+    feature: u64
+    threshold: f64
+}
+
+/// Labels must be 0 or 1.
+@inline(never)
+pub fn fit(x: [f64], cols: u64, labels: [u64], settings: Settings) -> Vec<Node>
+    requires cols > 0 && labels.len() > 0 && x.len() == labels.len() * cols && settings.min_leaf > 0
+{
+    let nodes: Vec<Node> = []
+    let rows = [row for row in 0..labels.len()]
+    let _ = grow(x, cols, labels, settings, rows, 0, mut nodes)
+    nodes
+}
+
+/// Impurity of `n` rows of which `ones` have label 1.
+@inline
+fn gini(ones: u64, n: u64) -> f64 {
+    let p = ones.to_f64() / n.to_f64()
+    1.0 - p * p - (1.0 - p) * (1.0 - p)
+}
+
+/// Add the subtree for `rows` and return its node index.
+fn grow(x: [f64], cols: u64, labels: [u64], settings: Settings, rows: [u64], depth: u64, mut nodes: Vec<Node>) -> u64 {
+    let ones = 0u64
+    for row in rows { ones += labels[row] }
+    let id = nodes.len()
+    nodes.push(Node.Leaf { class: if ones * 2 > rows.len() { 1 } else { 0 } })
+    if depth == settings.max_depth || ones == 0 || ones == rows.len() {
+        return id
+    }
+    if best_split(x, cols, labels, settings, rows, ones) is .Some(cut) {
+        let left_rows: Vec<u64> = []
+        let right_rows: Vec<u64> = []
+        for row in rows {
+            if x[row * cols + cut.feature] <= cut.threshold { left_rows.push(row) } else { right_rows.push(row) }
+        }
+        let left = grow(x, cols, labels, settings, left_rows, depth + 1, mut nodes)
+        let right = grow(x, cols, labels, settings, right_rows, depth + 1, mut nodes)
+        nodes[id] = Node.Split { feature: cut.feature, threshold: cut.threshold, left, right }
+    }
+    id
+}
+
+/// The split with the lowest weighted impurity, if any improves on the node.
+/// Ties prefer the lower feature, then the lower threshold.
+fn best_split(x: [f64], cols: u64, labels: [u64], settings: Settings, rows: [u64], ones: u64) -> Option<Cut> {
+    let n = rows.len()
+    let lowest = gini(ones, n)
+    let best: Option<Cut> = .None
+    let samples = Vec.with_capacity<Sample>(n)
+    for feature in 0..cols {
+        samples.clear()
+        for row in rows {
+            samples.push(Sample { value: x[row * cols + feature], label: labels[row] })
+        }
+        if settings.shared_sort {
+            merge_sort(mut samples)
+        } else {
+            samples.sort_by { a, b => a.value.cmp(b.value) }
+        }
+        let left_ones = 0u64
+        for i in 1..n {
+            let previous = samples[i - 1]
+            let current = samples[i]
+            left_ones += previous.label
+            if i < settings.min_leaf || n - i < settings.min_leaf || previous.value == current.value { continue }
+            let left = i.to_f64() * gini(left_ones, i)
+            let right = (n - i).to_f64() * gini(ones - left_ones, n - i)
+            let impurity = (left + right) / n.to_f64()
+            if impurity < lowest {
+                lowest = impurity
+                let middle = 0.5 * (previous.value + current.value)
+                // Rounding could reach the upper value and misplace its row.
+                best = .Some(Cut { feature, threshold: if middle < current.value { middle } else { previous.value } })
+            }
+        }
+    }
+    best
+}
+
+/// Bottom-up stable merge sort by value.
+pub fn merge_sort(mut samples: Vec<Sample>) {
+    let n = samples.len()
+    let merged = samples.clone()
+    let width = 1u64
+    while width < n {
+        let start = 0u64
+        while start < n {
+            let middle = std.num.min(start + width, n)
+            let end = std.num.min(start + 2 * width, n)
+            let a = start
+            let b = middle
+            for slot in start..end {
+                if a < middle && (b == end || samples[a].value <= samples[b].value) {
+                    merged[slot] = samples[a]
+                    a += 1
+                } else {
+                    merged[slot] = samples[b]
+                    b += 1
+                }
+            }
+            start = end
+        }
+        std.mem.swap(mut samples, mut merged)
+        width *= 2
+    }
+}
+
+@inline(never)
+pub fn predict(nodes: [Node], x: [f64], cols: u64) -> Vec<u64> requires cols > 0 && x.len() % cols == 0 {
+    let rows = x.len() / cols
+    let out = Vec.with_capacity<u64>(rows)
+    for i in 0..rows {
+        out.push(classify_row(nodes, x[i * cols..(i + 1) * cols]))
+    }
+    out
+}
+
+@inline
+fn classify_row(nodes: [Node], row: [f64]) -> u64 {
+    let at = 0u64
+    while true {
+        match nodes[at] {
+            Node.Leaf { class } => return class,
+            Node.Split { feature, threshold, left, right } => {
+                at = if row[feature] <= threshold { left } else { right }
+            }
+        }
+    }
+    0
+}

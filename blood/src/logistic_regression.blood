@@ -1,0 +1,54 @@
+/// Binary logistic regression fitted by full-batch gradient descent.
+namespace mlbench.logistic_regression
+
+/// Keeps probabilities away from 0 and 1, where the loss is infinite.
+const MIN_PROBABILITY: f64 = 1e-15
+
+/// Train with the standard library's `exp` and `ln`.
+@inline(never)
+pub fn train(x: [f64], cols: u64, y: [f64], settings: mlbench.linear_regression.Descent) -> mlbench.linear_regression.Model
+    requires cols > 0 && y.len() > 0 && x.len() == y.len() * cols
+{
+    train_with(x, cols, y, settings, { v => std.f64.exp(v) }, { v => std.f64.ln(v) })
+}
+
+/// Control: train with the `exp` and `ln` shared by all three languages.
+@inline(never)
+pub fn train_shared(x: [f64], cols: u64, y: [f64], settings: mlbench.linear_regression.Descent) -> mlbench.linear_regression.Model
+    requires cols > 0 && y.len() > 0 && x.len() == y.len() * cols
+{
+    train_with(x, cols, y, settings, { v => mlbench.shared_math.exp(v) }, { v => mlbench.shared_math.ln(v) })
+}
+
+/// Minimise the binary cross-entropy, starting from zero weights. Labels are
+/// 0.0 or 1.0.
+@inline
+fn train_with(
+    x: [f64], cols: u64, y: [f64], settings: mlbench.linear_regression.Descent,
+    exp: f64 -> f64, ln: f64 -> f64,
+) -> mlbench.linear_regression.Model {
+    let n = y.len().to_f64()
+    let step = settings.learning_rate / n
+    let weights = Vec.filled<f64>(cols, 0.0)
+    let bias = 0.0
+    let losses = Vec.with_capacity<f64>(settings.iterations)
+    for _ in 0..settings.iterations {
+        let gradient = Vec.filled<f64>(cols, 0.0)
+        let bias_gradient = 0.0
+        let loss = 0.0
+        for i in 0..y.len() {
+            let row = x[i * cols..(i + 1) * cols]
+            let score = mlbench.linear_regression.dot(row, weights) + bias
+            let probability = 1.0 / (1.0 + exp(-score))
+            let likelihood = if y[i] > 0.5 { probability } else { 1.0 - probability }
+            loss -= ln(if likelihood < MIN_PROBABILITY { MIN_PROBABILITY } else { likelihood })
+            let error = probability - y[i]
+            bias_gradient += error
+            mlbench.linear_regression.add_scaled(error, row, mut gradient)
+        }
+        mlbench.linear_regression.add_scaled(-step, gradient, mut weights)
+        bias -= step * bias_gradient
+        losses.push(loss / n)
+    }
+    mlbench.linear_regression.Model { weights, bias, losses }
+}

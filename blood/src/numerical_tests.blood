@@ -1,0 +1,39 @@
+/// Known-answer tests, matching the Rust and Python unit tests.
+namespace mlbench.numerical_tests
+
+test "elementwise add and mul" {
+    let out: Vec<f64> = [0.0, 0.0, 0.0]
+    mlbench.vector.add([1.0, 2.0, 3.0], [4.0, 5.0, 6.0], mut out)
+    assert out[0] == 5.0 && out[1] == 7.0 && out[2] == 9.0
+    mlbench.vector.mul([1.0, 2.0, 3.0], [4.0, 5.0, 6.0], mut out)
+    assert out[0] == 4.0 && out[1] == 10.0 && out[2] == 18.0
+}
+
+test "reductions" {
+    assert mlbench.vector.dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]) == 32.0
+    assert mlbench.vector.euclidean([0.0, 0.0], [3.0, 4.0]) == 5.0
+    let m = mlbench.vector.moments([1.0, 2.0, 3.0, 4.0])
+    assert m.sum == 10.0 && m.mean == 2.5 && m.variance == 1.25
+}
+
+test "matrix products" {
+    let a: Vec<f64> = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let out: Vec<f64> = [9.0, 9.0, 9.0, 9.0]
+    mlbench.matrix.matmul(a, [7.0, 8.0, 9.0, 10.0, 11.0, 12.0], 3, 2, mut out)
+    assert out[0] == 58.0 && out[1] == 64.0 && out[2] == 139.0 && out[3] == 154.0
+    let product: Vec<f64> = [0.0, 0.0]
+    mlbench.matrix.matvec(a, [1.0, 0.0, -1.0], mut product)
+    assert product[0] == -2.0 && product[1] == -2.0
+}
+
+test "scaling with a constant column" {
+    let x: Vec<f64> = [1.0, 7.0, 3.0, 7.0, 5.0, 7.0]
+    let out = Vec.filled<f64>(6, 9.0)
+    mlbench.scaling.min_max(x, 2, mut out)
+    assert out[0] == 0.0 && out[2] == 0.5 && out[4] == 1.0
+    assert out[1] == 0.0 && out[3] == 0.0 && out[5] == 0.0
+    mlbench.scaling.standardize(x, 2, mut out)
+    let unit = 2.0 / std.f64.sqrt(8.0 / 3.0)
+    assert out[0] == -unit && out[2] == 0.0 && out[4] == unit
+    assert out[1] == 0.0 && out[3] == 0.0 && out[5] == 0.0
+}

@@ -1,0 +1,104 @@
+/// K-means clustering (Lloyd's algorithm).
+namespace mlbench.kmeans
+
+@derive(Copy)
+pub struct Settings {
+    pub clusters: u64
+    pub iterations: u64
+    /// Stop once no centroid moves further than this, as a squared distance.
+    /// A negative value always runs every iteration.
+    pub tolerance: f64
+    pub seed: u64
+}
+
+/// `labels` and `inertia` come from the last assignment, before the final
+/// centroid update.
+pub struct Clustering {
+    pub centroids: Vec<f64>
+    pub labels: Vec<u64>
+    pub inertia: f64
+    pub iterations: u64
+}
+
+/// SplitMix64, written the same way in all three languages.
+pub fn split_mix_64(mut state: u64) -> u64 {
+    state = state.wrapping_add(0x9e3779b97f4a7c15u64)
+    let z = state
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9u64)
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111ebu64)
+    z ^ (z >> 31)
+}
+
+/// Start from distinct random rows.
+fn initial_centroids(x: [f64], cols: u64, settings: Settings) -> Vec<f64> {
+    let rows = x.len() / cols
+    let state = settings.seed
+    let chosen = Vec.with_capacity<u64>(settings.clusters)
+    let centroids = Vec.with_capacity<f64>(settings.clusters * cols)
+    while chosen.len() < settings.clusters {
+        let row = split_mix_64(mut state) % rows
+        if !chosen.contains(row) {
+            chosen.push(row)
+            for v in x[row * cols..(row + 1) * cols] { centroids.push(v) }
+        }
+    }
+    centroids
+}
+
+/// Equal distances prefer the lower cluster number. A cluster that loses all
+/// its rows keeps its centroid.
+@inline(never)
+pub fn cluster(x: [f64], cols: u64, settings: Settings) -> Clustering
+    requires cols > 0 && x.len() % cols == 0 && settings.clusters > 0 && settings.clusters <= x.len() / cols
+{
+    let k = settings.clusters
+    let rows = x.len() / cols
+    let centroids = initial_centroids(x, cols, settings)
+    let labels = Vec.filled<u64>(rows, 0)
+    let inertia: f64 = 0.0
+    let iterations = 0u64
+    while iterations < settings.iterations {
+        iterations += 1
+        let sums = Vec.filled<f64>(k * cols, 0.0)
+        let counts = Vec.filled<u64>(k, 0)
+        inertia = 0.0
+        for i in 0..rows {
+            let row = x[i * cols..(i + 1) * cols]
+            let best = 0u64
+            let best_distance = std.f64.INFINITY
+            for c in 0..k {
+                let distance = mlbench.knn.squared_distance(row, centroids[c * cols..(c + 1) * cols])
+                if distance < best_distance {
+                    best = c
+                    best_distance = distance
+                }
+            }
+            labels[i] = best
+            inertia += best_distance
+            counts[best] += 1
+            add_row(row, mut sums[best * cols..(best + 1) * cols])
+        }
+        let largest_move = 0.0
+        for c in 0..k {
+            if counts[c] == 0 { continue }
+            let moved = 0.0
+            for j in 0..cols {
+                let next = sums[c * cols + j] / counts[c].to_f64()
+                let step = next - centroids[c * cols + j]
+                moved += step * step
+                centroids[c * cols + j] = next
+            }
+            if moved > largest_move { largest_move = moved }
+        }
+        if largest_move <= settings.tolerance { break }
+    }
+    Clustering { centroids, labels, inertia, iterations }
+}
+
+/// `out += row`
+@inline
+pub fn add_row(row: [f64], mut out: [f64]) {
+    for j in 0..out.len() {
+        out[j] += row[j]
+    }
+}

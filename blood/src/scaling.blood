@@ -1,0 +1,63 @@
+/// Column-wise feature scaling over flat row-major storage.
+namespace mlbench.scaling
+
+/// Scale each column to [0, 1]. Constant columns become 0.
+@inline(never)
+pub fn min_max(x: [f64], cols: u64, mut out: [f64])
+    requires cols > 0 && x.len() >= cols && x.len() == out.len()
+{
+    let rows = x.len() / cols
+    let low = x[..cols].to_vec()
+    let high = low.clone()
+    for i in 0..rows {
+        let row = x[i * cols..(i + 1) * cols]
+        for j in 0..cols {
+            if row[j] < low[j] { low[j] = row[j] }
+            if row[j] > high[j] { high[j] = row[j] }
+        }
+    }
+    let range = [if high[j] > low[j] { high[j] - low[j] } else { 1.0 } for j in 0..cols]
+    shift_and_divide(x, low, range, mut out)
+}
+
+/// Shift each column to mean 0 and population standard deviation 1.
+/// Constant columns become 0.
+@inline(never)
+pub fn standardize(x: [f64], cols: u64, mut out: [f64])
+    requires cols > 0 && x.len() >= cols && x.len() == out.len()
+{
+    let rows = x.len() / cols
+    let n = rows.to_f64()
+    let mean = Vec.filled<f64>(cols, 0.0)
+    for i in 0..rows {
+        let row = x[i * cols..(i + 1) * cols]
+        for j in 0..cols { mean[j] += row[j] }
+    }
+    for j in 0..cols { mean[j] = mean[j] / n }
+    let scale = Vec.filled<f64>(cols, 0.0)
+    for i in 0..rows {
+        let row = x[i * cols..(i + 1) * cols]
+        for j in 0..cols { scale[j] += (row[j] - mean[j]) * (row[j] - mean[j]) }
+    }
+    for j in 0..cols {
+        let deviation = std.f64.sqrt(scale[j] / n)
+        scale[j] = if deviation > 0.0 { deviation } else { 1.0 }
+    }
+    shift_and_divide(x, mean, scale, mut out)
+}
+
+/// `out[i][j] = (x[i][j] - shift[j]) / divisor[j]`
+@inline
+fn shift_and_divide(x: [f64], shift: [f64], divisor: [f64], mut out: [f64]) {
+    let cols = shift.len()
+    for i in 0..x.len() / cols {
+        scale_row(x[i * cols..(i + 1) * cols], shift, divisor, mut out[i * cols..(i + 1) * cols])
+    }
+}
+
+@inline
+fn scale_row(row: [f64], shift: [f64], divisor: [f64], mut out: [f64]) {
+    for j in 0..out.len() {
+        out[j] = (row[j] - shift[j]) / divisor[j]
+    }
+}

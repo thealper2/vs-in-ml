@@ -1,0 +1,146 @@
+/// Principal component analysis: covariance matrix, then cyclic Jacobi.
+namespace mlbench.pca
+
+/// Sweeps stop once the squared off-diagonal part is this small relative to
+/// the squared size of the whole matrix.
+const CONVERGED: f64 = 1e-24
+const MAX_SWEEPS: u64 = 50
+
+/// `components` has one unit vector per row, largest variance first.
+/// `projected` is row-major with one column per component.
+pub struct Pca {
+    pub variances: Vec<f64>
+    pub components: Vec<f64>
+    pub projected: Vec<f64>
+}
+
+/// Find the `count` directions of largest variance and project every row.
+///
+/// Each component's largest entry by magnitude (the first, if tied) is
+/// positive. Equal variances keep the order in which Jacobi leaves them.
+@inline(never)
+pub fn fit_transform(x: [f64], cols: u64, count: u64) -> Pca
+    requires cols > 0 && x.len() > 0 && x.len() % cols == 0 && count <= cols
+{
+    let rows = x.len() / cols
+    let means = column_means(x, cols)
+    let matrix = covariance(x, cols, means)
+    let vectors = diagonalise(mut matrix, cols)
+
+    let order = Vec.with_capacity<u64>(cols)
+    for i in 0..cols {
+        let at = i
+        order.push(i)
+        while at > 0 && matrix[i * cols + i] > matrix[order[at - 1] * cols + order[at - 1]] {
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        order[at] = i
+    }
+    let variances = Vec.with_capacity<f64>(count)
+    let components = Vec.with_capacity<f64>(count * cols)
+    for i in order[..count] {
+        variances.push(matrix[i * cols + i])
+        let vector = vectors[i * cols..(i + 1) * cols]
+        let largest: f64 = 0.0
+        for v in vector {
+            if std.f64.abs(v) > std.f64.abs(largest) { largest = v }
+        }
+        for v in vector { components.push(if largest < 0.0 { -v } else { v }) }
+    }
+
+    let projected = Vec.with_capacity<f64>(rows * count)
+    let centered = Vec.filled<f64>(cols, 0.0)
+    for i in 0..rows {
+        center(x[i * cols..(i + 1) * cols], means, mut centered)
+        for c in 0..count {
+            projected.push(mlbench.linear_regression.dot(centered, components[c * cols..(c + 1) * cols]))
+        }
+    }
+    Pca { variances, components, projected }
+}
+
+fn column_means(x: [f64], cols: u64) -> Vec<f64> {
+    let rows = x.len() / cols
+    let means = Vec.filled<f64>(cols, 0.0)
+    for i in 0..rows {
+        mlbench.kmeans.add_row(x[i * cols..(i + 1) * cols], mut means)
+    }
+    for j in 0..cols { means[j] = means[j] / rows.to_f64() }
+    means
+}
+
+@inline
+fn center(row: [f64], means: [f64], mut out: [f64]) {
+    for j in 0..out.len() {
+        out[j] = row[j] - means[j]
+    }
+}
+
+/// Population covariance. Only the upper triangle is summed, then mirrored.
+fn covariance(x: [f64], cols: u64, means: [f64]) -> Vec<f64> {
+    let rows = x.len() / cols
+    let out = Vec.filled<f64>(cols * cols, 0.0)
+    let centered = Vec.filled<f64>(cols, 0.0)
+    for r in 0..rows {
+        center(x[r * cols..(r + 1) * cols], means, mut centered)
+        for i in 0..cols {
+            mlbench.linear_regression.add_scaled(centered[i], centered[i..], mut out[i * cols + i..(i + 1) * cols])
+        }
+    }
+    for i in 0..cols {
+        for j in i..cols {
+            let value = out[i * cols + j] / rows.to_f64()
+            out[i * cols + j] = value
+            out[j * cols + i] = value
+        }
+    }
+    out
+}
+
+/// Turn the symmetric matrix `a` into a diagonal one by cyclic Jacobi
+/// rotations. Returns the eigenvectors, one per row.
+pub fn diagonalise(mut a: [f64], n: u64) -> Vec<f64> requires a.len() == n * n {
+    let vectors = Vec.filled<f64>(n * n, 0.0)
+    for i in 0..n { vectors[i * n + i] = 1.0 }
+    let limit = CONVERGED * mlbench.linear_regression.dot(a, a)
+    for _ in 0..MAX_SWEEPS {
+        let off: f64 = 0.0
+        for p in 0..n {
+            for q in p + 1..n { off += a[p * n + q] * a[p * n + q] }
+        }
+        if off <= limit { break }
+        for p in 0..n {
+            for q in p + 1..n { rotate(mut a, mut vectors, n, p, q) }
+        }
+    }
+    vectors
+}
+
+/// One Jacobi rotation that makes `a[p][q]` zero.
+fn rotate(mut a: [f64], mut vectors: [f64], n: u64, p: u64, q: u64) {
+    let apq = a[p * n + q]
+    if apq == 0.0 { return }
+    let theta = (a[q * n + q] - a[p * n + p]) / (2.0 * apq)
+    let size = 1.0 / (std.f64.abs(theta) + std.f64.sqrt(theta * theta + 1.0))
+    let t = if theta < 0.0 { -size } else { size }
+    let c = 1.0 / std.f64.sqrt(t * t + 1.0)
+    let s = t * c
+    for k in 0..n {
+        let kp = a[k * n + p]
+        let kq = a[k * n + q]
+        a[k * n + p] = c * kp - s * kq
+        a[k * n + q] = s * kp + c * kq
+    }
+    rotate_rows(mut a, n, p, q, c, s)
+    rotate_rows(mut vectors, n, p, q, c, s)
+}
+
+fn rotate_rows(mut m: [f64], n: u64, p: u64, q: u64, c: f64, s: f64) {
+    for k in 0..n {
+        let pk = m[p * n + k]
+        let qk = m[q * n + k]
+        m[p * n + k] = c * pk - s * qk
+        m[q * n + k] = s * pk + c * qk
+    }
+}
